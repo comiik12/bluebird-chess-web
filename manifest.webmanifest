@@ -1,0 +1,16 @@
+{
+  "name": "Bluebird Chess",
+  "short_name": "Bluebird",
+  "description": "A calm chess coach: play bots, puzzles, board-vision drills, openings and game reviews.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eaf5ff",
+  "theme_color": "#eaf5ff",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bluebird Chess</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#eaf5ff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bluebird">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">♞&#xFE0E;</div>
+      <div>
+        <div class="brand-name">Bluebird Chess</div>
+        <div class="brand-sub">play slow · think calm</div>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="coach" role="tab">Coach</button>
+      <button class="tab" data-view="play" role="tab">Play</button>
+      <button class="tab" data-view="puzzles" role="tab">Puzzles</button>
+      <button class="tab" data-view="train" role="tab">Train</button>
+      <button class="tab" data-view="openings" role="tab">Openings</button>
+      <button class="tab" data-view="review" role="tab">Analyze</button>
+    </nav>
+    <div class="top-actions">
+    <div class="world-seg" id="world-seg" role="group" aria-label="Theme">
+      <button type="button" data-world="birds" title="Birds theme" aria-label="Birds theme">🐦</button>
+      <button type="button" data-world="sea" title="Sea theme" aria-label="Sea theme">🐠</button>
+    </div>
+    <button class="icon-btn" id="video-btn" title="Video player (YouTube)" aria-label="Video player">📺</button>
+    <button class="icon-btn profile-btn" id="profile-btn" title="Your profile" aria-label="Your profile"><span id="profile-emoji">🙂</span></button>
+    <button class="icon-btn" id="settings-btn" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.5 7.5 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.5 7.5 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="board-area">
+      <div class="player-strip" id="strip-top"></div>
+      <div class="board-row">
+        <div class="evalbar" id="evalbar" title="Engine evaluation">
+          <div class="evalfill" id="evalfill"></div>
+          <span class="evaltext" id="evaltext">0.0</span>
+        </div>
+        <div class="board-shell">
+          <div class="board" id="board"></div>
+          <div class="board-overlay hidden" id="board-overlay"></div>
+        </div>
+      </div>
+      <div class="player-strip" id="strip-bottom"></div>
+      <div class="video-dock hidden" id="video-dock">
+        <div class="video-head">
+          <span class="video-title">📺 Video</span>
+          <form class="video-form" id="video-form" autocomplete="off">
+            <input id="video-url" placeholder="Paste a YouTube link…" spellcheck="false" aria-label="YouTube link">
+            <button class="btn primary tiny" type="submit">Play</button>
+          </form>
+          <button class="icon-btn tiny-icon" id="video-close" type="button" title="Close the video player">✕</button>
+        </div>
+        <div class="video-frame" id="video-frame"></div>
+        <div class="video-recent" id="video-recent"></div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <!-- PLAY: choose a bot -->
+      <div class="card" id="bot-picker">
+        <h2>Pick a bot</h2>
+        <p class="muted small">Every bot is gentle about it. You'll get a hint and a short explanation on every move.</p>
+        <div class="bot-grid" id="bot-grid"></div>
+        <div class="field-label">⏱ Time control</div>
+        <div class="tc-grid" id="tc-grid">
+          <div class="tc-row"><span class="tc-cat" title="Very fast games">⚡ Bullet</span>
+            <button data-tc="60,0">1 min</button><button data-tc="60,1">1 | 1</button><button data-tc="120,1">2 | 1</button></div>
+          <div class="tc-row"><span class="tc-cat" title="Fast games">🔥 Blitz</span>
+            <button data-tc="180,0">3 min</button><button data-tc="180,2">3 | 2</button><button data-tc="300,0">5 min</button><button data-tc="300,3">5 | 3</button></div>
+          <div class="tc-row"><span class="tc-cat" title="Games with time to think">🕑 Rapid</span>
+            <button data-tc="600,0">10 min</button><button data-tc="600,5">10 | 5</button><button data-tc="900,10">15 | 10</button></div>
+          <div class="tc-row"><span class="tc-cat" title="No rush at all">🌙 Relaxed</span>
+            <button data-tc="1800,0">30 min</button><button data-tc="0,0">No clock</button></div>
+        </div>
+        <div class="tc-note muted small">“3 | 2” means 3 minutes each, plus 2 seconds added after every move.</div>
+        <div class="row gap">
+          <div class="seg" id="color-seg">
+            <button data-color="w" class="active" title="Play White">♔&#xFE0E; White</button>
+            <button data-color="r" title="Random">🎲 Random</button>
+            <button data-color="b" title="Play Black">♚&#xFE0E; Black</button>
+          </div>
+          <button class="btn primary" id="start-btn">Play</button>
+        </div>
+      </div>
+
+      <!-- PLAY: in game -->
+      <div class="card hidden" id="game-card">
+        <div class="game-top">
+          <div class="status-line" id="status-line"></div>
+          <label class="toggle" title="Turn hints on or off (H)">
+            <span class="toggle-text">Hints</span>
+            <input type="checkbox" id="hint-switch">
+            <span class="track"><span class="knob"></span></span>
+          </label>
+        </div>
+        <div class="hint-card" id="hint-card"></div>
+        <div class="feedback" id="feedback"></div>
+        <div class="moves" id="move-list"></div>
+        <div class="row gap wrap controls">
+          <button class="btn" id="undo-btn" title="Take back your last move">↶ Takeback</button>
+          <button class="btn" id="flip-btn" title="Flip the board (F)">⇅ Flip</button>
+          <button class="btn" id="draw-btn" title="Offer the bot a draw">½ Draw</button>
+          <button class="btn ghost" id="resign-btn">Resign</button>
+        </div>
+      </div>
+
+      <!-- PUZZLES -->
+      <div class="card hidden" id="puzzle-card">
+        <div class="pz-sets" id="pz-sets"></div>
+        <div id="pz-extra"></div>
+        <div class="puzzle-head">
+          <div>
+            <h2 id="puzzle-title">Puzzles</h2>
+            <div class="muted small" id="puzzle-meta"></div>
+          </div>
+          <div class="puzzle-score" id="puzzle-score"></div>
+        </div>
+        <div class="status-line" id="puzzle-status"></div>
+        <div class="hint-card" id="puzzle-hint"></div>
+        <div class="row gap wrap controls">
+          <button class="btn" id="p-hint-btn">💡 Hint</button>
+          <button class="btn" id="p-retry-btn">↺ Retry</button>
+          <button class="btn" id="p-solution-btn">Show solution</button>
+          <button class="btn primary" id="p-next-btn">Next ›</button>
+        </div>
+        <h3 class="list-title">All puzzles</h3>
+        <div class="puzzle-grid" id="puzzle-grid"></div>
+      </div>
+
+      <!-- COACH (home) and TRAIN (board vision) -->
+      <div class="card hidden" id="coach-card"></div>
+      <div class="card hidden" id="train-card"></div>
+
+      <!-- OPENINGS -->
+      <div class="card hidden" id="openings-card">
+        <div id="op-home">
+          <h2>📚 Openings</h2>
+          <p class="muted small">Learn an opening move by move with every idea explained, then practice it until you can play it without thinking.</p>
+          <div class="op-list" id="op-list"></div>
+        </div>
+        <div id="op-detail" class="hidden"></div>
+        <div id="op-session" class="hidden">
+          <div class="rv-top">
+            <button class="btn tiny ghost" data-act="lines" title="Back to the lines">‹ Lines</button>
+            <div class="rv-title" id="op-title"></div>
+            <div class="seg rv-tabs" id="op-mode"><button data-mode="learn">Learn</button><button data-mode="practice">Practice</button></div>
+          </div>
+          <div class="op-bar"><i id="op-bar-fill"></i></div>
+          <div class="rv-coach"><div class="coach-avatar rv-avatar" id="op-avatar">🐦</div><div class="rv-bubble" id="op-bubble"></div></div>
+          <div class="op-moves" id="op-moves"></div>
+          <div class="op-ctl" id="op-controls"></div>
+        </div>
+      </div>
+
+      <!-- ANALYZE / GAME REVIEW -->
+      <div class="card hidden" id="review-card">
+        <div id="rv-home">
+          <h2>📊 Analyze</h2>
+          <p class="muted small">A full Game Review: every move rated from Brilliant to Blunder, your accuracy, and the key moments, explained by your coach.</p>
+          <div class="field-label">Your recent games</div>
+          <div class="rv-games" id="rv-games"></div>
+          <details class="rv-paste">
+            <summary>Paste a PGN or FEN</summary>
+            <textarea id="rv-pgn" rows="4" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 …"></textarea>
+            <div class="row gap"><button class="btn primary tiny" id="rv-load">Review it</button><span class="small rv-err" id="rv-pgn-err"></span></div>
+          </details>
+          <div class="row gap wrap rv-home-actions">
+            <button class="btn" id="rv-free">♟ Free analysis board</button>
+            <div class="seg rv-depth" id="rv-depth" title="How long the engine thinks per move">
+              <button data-depth="quick">⚡ Quick</button><button data-depth="deep">🔬 Deep</button>
+            </div>
+          </div>
+        </div>
+        <div id="rv-main" class="hidden">
+          <div class="rv-top">
+            <button class="btn tiny ghost" id="rv-back" title="Back to your games">‹ Games</button>
+            <div class="rv-title" id="rv-title"></div>
+            <div class="seg rv-tabs" id="rv-tabs"><button data-tab="summary">Summary</button><button data-tab="moves">Moves</button></div>
+          </div>
+          <div class="rv-progress hidden" id="rv-progress"><div class="bar"><i id="rv-progress-fill"></i></div><span id="rv-progress-text"></span></div>
+          <div class="rv-coach"><div class="coach-avatar rv-avatar" id="rv-avatar">🐦</div><div class="rv-bubble" id="rv-bubble"></div></div>
+          <svg class="rv-graph" id="rv-graph" height="72" aria-label="Evaluation graph (click to jump to a move)"></svg>
+          <div id="rv-summary"></div>
+          <div id="rv-moves" class="hidden"><div class="rv-movelist" id="rv-movelist"></div></div>
+          <div class="rv-nav" id="rv-nav">
+            <button class="btn" data-nav="first" title="Start (Home)">⏮</button>
+            <button class="btn" data-nav="prev" title="Back (←)">◀</button>
+            <button class="btn" data-nav="next" title="Forward (→)">▶</button>
+            <button class="btn" data-nav="last" title="End (End)">⏭</button>
+          </div>
+          <div class="row gap wrap rv-tools">
+            <button class="btn tiny" id="rv-key" title="Jump to the next brilliant move, miss, mistake or blunder">⚡ Key moment</button>
+            <button class="btn tiny" id="rv-best" title="Show the best move in this position">💡 Best move</button>
+            <button class="btn tiny" id="rv-flip" title="Flip the board (F)">⇅ Flip</button>
+            <button class="btn tiny" id="rv-pgn-copy" title="Copy this game as PGN">📋 Copy PGN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- COACH CHAT -->
+      <div class="card coach" id="coach-card">
+        <div class="coach-head">
+          <div class="coach-avatar" id="coach-avatar">🐦</div>
+          <div class="coach-title">
+            <b id="coach-name">Coach Blue</b>
+            <span class="small muted">Draw on the board or ask me about a move</span>
+          </div>
+          <button class="icon-btn tiny-icon" id="coach-collapse" title="Hide or show the coach">–</button>
+        </div>
+        <div class="coach-body" id="coach-body">
+          <div class="chat" id="chat"></div>
+          <div class="chips" id="chips">
+            <button data-q="why">Why did they play that?</button>
+            <button data-q="threat">What's the threat?</button>
+            <button data-q="best">Best move?</button>
+            <button data-q="last">My last move?</button>
+            <button data-q="eval">How am I doing?</button>
+            <button data-q="plan">What's the plan?</button>
+          </div>
+          <form class="chat-form" id="chat-form" autocomplete="off">
+            <input id="chat-input" placeholder="Ask about a move, e.g. “Nf3?” or “why not Bxf7”" maxlength="200">
+            <button class="btn primary tiny" type="submit">Send</button>
+          </form>
+          <div class="draw-help">🖱️ <b>Right-click + drag</b> = arrow · <b>right-click</b> a square = circle · hold <b style="color:#3fae7a">Shift</b>, <b style="color:#e06b6b">Ctrl</b> or <b style="color:#9b7fe0">Alt</b> for colors · left-click clears</div>
+        </div>
+      </div>
+
+      <!-- SPOTIFY -->
+      <div class="card spotify" id="spotify-card"></div>
+    </aside>
+  </main>
+
+  <!-- Promotion chooser -->
+  <div class="promo hidden" id="promo"></div>
+
+  <!-- Settings -->
+  <dialog id="settings">
+    <form method="dialog" class="settings-form">
+      <div class="dialog-head">
+        <h2>Settings</h2>
+        <button class="icon-btn" value="close" aria-label="Close">✕</button>
+      </div>
+
+      <section>
+        <h3>Game</h3>
+        <label class="switch"><input type="checkbox" id="set-autohint"> <span>Hints on (a suggested move + explanation every turn)</span></label>
+        <label class="switch"><input type="checkbox" id="set-feedback"> <span>Rate my moves (Best · Good · Inaccuracy …)</span></label>
+        <label class="switch"><input type="checkbox" id="set-sound"> <span>Soft move sounds</span></label>
+        <label class="switch"><input type="checkbox" id="set-coords"> <span>Board coordinates</span></label>
+        <label class="field">Hint depth
+          <select id="set-hinttime">
+            <option value="400">Quick</option>
+            <option value="800">Balanced</option>
+            <option value="1600">Deep</option>
+          </select>
+        </label>
+        <div class="field">Board colors
+          <div class="swatches" id="swatches">
+            <button type="button" data-theme="baby" title="Baby blue"><i style="--a:#f3f9fe;--b:#a8d4f3"></i></button>
+            <button type="button" data-theme="cloud" title="Cloud"><i style="--a:#fbfdff;--b:#c4dcef"></i></button>
+            <button type="button" data-theme="lagoon" title="Lagoon"><i style="--a:#eef8fb;--b:#86c3dd"></i></button>
+            <button type="button" data-theme="periwinkle" title="Periwinkle"><i style="--a:#f4f5ff;--b:#aeb9ee"></i></button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3>Keyboard shortcuts</h3>
+        <div class="keys small">
+          <span><kbd>F</kbd> flip the board</span><span><kbd>H</kbd> hints on/off</span>
+          <span><kbd>←</kbd> <kbd>→</kbd> step through moves (Analyze, Openings)</span><span><kbd>Home</kbd> <kbd>End</kbd> first / last move</span>
+          <span><kbd>Esc</kbd> clear arrows and premoves</span><span><kbd>V</kbd> show/hide the video player</span>
+        </div>
+      </section>
+
+      <section>
+        <h3>Spotify</h3>
+        <p class="small muted">Control the music you're already playing on Spotify (phone, desktop app or web player). Spotify only allows play/pause/skip from other apps for <b>Premium</b> accounts.</p>
+        <ol class="small steps">
+          <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and click <b>Create app</b> (any name).</li>
+          <li>Under <b>Redirect URIs</b> add exactly:
+            <div class="copy-row"><code id="redirect-uri"></code><button type="button" class="btn tiny" id="copy-redirect">Copy</button></div>
+          </li>
+          <li>Tick <b>Web API</b>, save, then copy the app's <b>Client ID</b> into the box below.</li>
+        </ol>
+        <label class="field">Client ID
+          <input type="text" id="set-clientid" placeholder="e.g. 1a2b3c4d5e6f…" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="row gap">
+          <button type="button" class="btn primary" id="spotify-connect">Connect Spotify</button>
+          <button type="button" class="btn ghost" id="spotify-disconnect">Disconnect</button>
+        </div>
+      </section>
+      <div class="about-line">Bluebird Chess 1.3.0 · your games and progress stay on this computer</div>
+    </form>
+  </dialog>
+
+  <!-- Profile -->
+  <dialog id="profile">
+    <form method="dialog" class="settings-form">
+      <div class="dialog-head">
+        <h2>Your profile</h2>
+        <button class="icon-btn" value="close" aria-label="Close">✕</button>
+      </div>
+      <div class="profile-top">
+        <div class="profile-avatar" id="profile-avatar">🙂</div>
+        <div class="profile-side">
+          <label class="field profile-name">Your name
+            <input type="text" id="profile-name" maxlength="20" placeholder="You" autocomplete="off">
+          </label>
+          <div class="row gap">
+            <button type="button" class="btn tiny" id="profile-upload">📷 Upload a picture</button>
+            <button type="button" class="btn tiny ghost hidden" id="profile-remove">Remove picture</button>
+            <input type="file" id="profile-file" accept="image/*" hidden>
+          </div>
+        </div>
+      </div>
+      <h3>Pick your picture</h3>
+      <div class="emoji-grid" id="emoji-grid"></div>
+      <label class="field">Or type any emoji you like <span class="muted small">(on Windows, press <kbd>Win</kbd> + <kbd>.</kbd> for the emoji panel)</span>
+        <input type="text" id="profile-custom" maxlength="16" placeholder="e.g. 🦄" autocomplete="off">
+      </label>
+      <h3>Your stats</h3>
+      <div class="profile-stats" id="profile-stats"></div>
+      <h3>Badges <span class="ach-count" id="ach-count"></span></h3>
+      <div class="ach-grid" id="ach-grid"></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="engine.js"></script>
+  <script src="puzzles.js"></script>
+  <script src="openings.js"></script>
+  <script src="spotify.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
