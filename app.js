@@ -917,6 +917,7 @@
   boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function startDrag(e, sq, pre) {
+    try { boardEl.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
     const wasSelected = state.selected === sq;
     state.selected = sq;
     renderBoard();
@@ -929,7 +930,6 @@
     ghost.style.display = 'none';
     document.body.appendChild(ghost);
     drag = { from: sq, ghost, pieceEl, wasSelected, startX: e.clientX, startY: e.clientY, moved: false, pre };
-    boardEl.setPointerCapture(e.pointerId);
   }
 
   // chess.com-style castling: dropping (or clicking) the king onto its own rook means "castle that side".
@@ -956,6 +956,14 @@
   boardEl.addEventListener('pointerdown', (e) => {
     const sq = sqAt(e.clientX, e.clientY);
     if (sq < 0) return;
+    if (e.pointerType !== 'mouse') e.preventDefault();
+    if (drag) { drag.ghost.remove(); drag.pieceEl.classList.remove('dragging'); drag = null; } // stale (finger-up was lost)
+    if (state.view === 'coach' && e.button === 0) coachGo('daily'); // the daily puzzle on the home board: solve it for real
+    if (state.view === 'play' && !state.inGame && e.button === 0) {
+      toast('Tap “Play” below to start a game', 1800);
+      const sb = $('#start-btn'); if (sb) sb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     if (e.button === 2) {
       // right-click cancels premoves (like chess.com) and starts drawing
       if (state.premove || (state.selected >= 0 && isPremoveTime())) { state.premove = null; state.selected = -1; renderBoard(); }

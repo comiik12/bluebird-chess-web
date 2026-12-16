@@ -1,6 +1,6 @@
 /* Bluebird Chess offline support for the web version (phones). Keeps a copy of the app so it
    opens without a connection, and quietly fetches updates in the background. */
-const CACHE = 'bluebird-1.3.0';
+const CACHE = 'bluebird-1.3.1';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'engine.js', 'puzzles.js', 'openings.js', 'spotify.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
