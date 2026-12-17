@@ -2497,7 +2497,8 @@
   }
   const rvPlayer = (s) => {
     const p = (s === WHITE ? rv.game.white : rv.game.black) || { name: sideName(s), emoji: s === WHITE ? '⚪' : '⚫' };
-    return rv.game.player === s ? Object.assign({}, p, { name: myName(), emoji: myEmoji(), img: profile.img }) : p;
+    if (rv.game.player !== s) return p;
+    return Object.assign({}, p, rv.game.source ? { emoji: myEmoji(), img: profile.img } : { name: myName(), emoji: myEmoji(), img: profile.img });
   };
   const rvWho = (s) => (s === rv.you && rv.game.player != null ? 'You' : rvPlayer(s).name);
 
@@ -2533,15 +2534,21 @@
     $$('#rv-depth button').forEach((b) => b.classList.toggle('active', b.dataset.depth === rv.depth));
     const list = loadGames();
     $('#rv-games').innerHTML = list.length ? list.map((g, i) => {
-      const res = g.result === '1/2-1/2' ? 'draw' : (g.result === '1-0') === (g.player === WHITE) ? 'won' : 'lost';
-      const opp = (g.player === WHITE ? g.black : g.white) || { name: 'Bot', emoji: '🤖' };
+      const mine = g.player != null;
+      const res = g.result === '1/2-1/2' ? 'draw' : !mine || g.result === '*' ? null : (g.result === '1-0') === (g.player === WHITE) ? 'won' : 'lost';
+      const opp0 = (g.player === WHITE ? g.black : g.white) || { name: 'Bot', emoji: '🤖' };
+      const opp = !mine ? { name: `${(g.white || {}).name || 'White'} vs ${(g.black || {}).name || 'Black'}`, emoji: '♟️', vs: false }
+        : Object.assign({}, opp0, { name: opp0.name + (g.source && opp0.rating ? ` (${opp0.rating})` : ''), emoji: g.source ? (g.player === WHITE ? '♔' : '♚') : opp0.emoji });
+      const srcTag = g.source ? (g.source === 'pgn' ? 'PGN · ' : g.source + ' · ') : '';
       const date = new Date(g.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       const acc = g.analysis && g.analysis.acc ? ` · ${g.analysis.acc}% accuracy` : '';
       const tc = g.tc && g.tc[0] ? ` · ⏱ ${tcLabel(g.tc)}` : '';
       const opening = g.opening ? esc(g.opening.split(':')[0]) + ' · ' : '';
-      return `<button class="rv-game" data-game="${i}"><span class="avatar">${opp.emoji}</span><span class="rv-game-main"><b>vs ${esc(opp.name)}</b>
-        <span class="res res-${res}">${{ won: 'Won', lost: 'Lost', draw: 'Draw' }[res]}</span><span class="small muted">${opening}${Math.ceil(g.moves.length / 2)} moves${tc} · ${date}${acc}</span></span><span class="rv-go">Review ›</span></button>`;
-    }).join('') : '<div class="muted small rv-empty">No games yet. Finish a game against a bot and it will show up here.</div>';
+      const resPill = res ? `<span class="res res-${res}">${{ won: 'Won', lost: 'Lost', draw: 'Draw' }[res]}</span>` : `<span class="res res-draw">${esc(g.result || '*')}</span>`;
+      return `<button class="rv-game" data-game="${i}"><span class="avatar">${opp.emoji}</span><span class="rv-game-main"><b>${opp.vs === false ? '' : 'vs '}${esc(opp.name)}</b>
+        ${resPill}<span class="small muted">${srcTag}${opening}${Math.ceil(g.moves.length / 2)} moves${tc} · ${date}${acc}</span></span><span class="rv-go">Review ›</span></button>`;
+    }).join('') : '<div class="muted small rv-empty">No games yet. Finish a game against a bot, or bring one in above, and it will show up here.</div>';
+    impOnHome();
     state.pos = new Position(); state.moves = []; state.startFen = Position.START; state.lastMove = null;
     state.player = WHITE; state.manualFlip = false; state.evalWhite = 0; state.selected = -1;
     renderAll();
@@ -3218,40 +3225,177 @@
   }
 
   // ---- PGN in and out
-  function parsePgn(text) {
-    text = (text || '').trim();
-    if (!text) return { error: 'Paste a game first.' };
-    const fenRe = /^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}\s+[wb](\s|$)/;
-    if (fenRe.test(text)) {
-      const fen = text.split(/\s+/).length >= 6 ? text : text.split(/\s+/).slice(0, 2).join(' ') + ' - - 0 1';
-      try {
-        const p = new Position(fen);
-        if (!/K/.test(fen.split(' ')[0]) || !/k/.test(fen.split(' ')[0]) || !p.legalMoves) throw new Error('kings');
-        return { fenOnly: true, startFen: p.fen() };
-      } catch (e) { return { error: 'That FEN doesn’t look like a legal position.' }; }
+  // Reads what people actually paste: chess.com / lichess exports (clock comments, NAGs, variations),
+  // several games at once, bare move lists, long algebraic (e2-e4, Ng1f3), UCI, or a FEN.
+  const RESULT_RE = /^(1-0|0-1|1\/2-1\/2|½-½|\*)$/;
+  function splitPgnGames(text) {
+    const out = [];
+    let cur = [], seenMoves = false;
+    for (const line of text.split('\n')) {
+      const t = line.trim();
+      if (t.startsWith('[') && /^\[\w+\s+"/.test(t) && seenMoves) { out.push(cur.join('\n')); cur = []; seenMoves = false; }
+      if (t && !t.startsWith('[') && !t.startsWith('%')) seenMoves = true;
+      cur.push(line);
     }
+    if (cur.join('').trim()) out.push(cur.join('\n'));
+    return out;
+  }
+  function pgnDate(tags) {
+    const d = (tags.UTCDate && !/\?/.test(tags.UTCDate) ? tags.UTCDate : tags.Date) || '';
+    const m = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(d);
+    if (!m) return null;
+    const t = /^\d{2}:\d{2}:\d{2}$/.test(tags.UTCTime || '') ? tags.UTCTime : '12:00:00';
+    const iso = `${m[1]}-${m[2]}-${m[3]}T${t}Z`;
+    return isNaN(Date.parse(iso)) ? null : new Date(iso).toISOString();
+  }
+  function pgnTc(tag) {
+    const m = /^(\d+)(?:\+(\d+))?$/.exec((tag || '').trim());
+    return m ? [Number(m[1]), Number(m[2] || 0)] : null; // "1/259200" (daily) and "-" give null
+  }
+  function pgnHow(tags, result) {
+    const t = (tags.Termination || '').trim();
+    let m = /\bwon (by .+?)\.?$/i.exec(t) || /\bdrawn? (by .+?)\.?$/i.exec(t);
+    if (m) return m[1].replace(/^by time$/i, 'on time');
+    if (/time forfeit/i.test(t)) return 'on time';
+    if (/abandon/i.test(t)) return 'by abandonment';
+    if (result === '1/2-1/2' && /stalemate/i.test(t)) return 'by stalemate';
+    return '';
+  }
+  function matchMove(p, tok) {
+    const legal = p.legalMoves();
+    const clean = (s) => s.replace(/[+#!?]+$/g, '').replace(/[=()/]/g, '').replace(/e\.?p\.?$/i, '').replace(/^[0oO]-[0oO]-[0oO]$/, 'O-O-O').replace(/^[0oO]-[0oO]$/, 'O-O').replace(/^P(?=[a-h])/, '');
+    let want = clean(tok);
+    if (/[a-h][18][qrbn]$/.test(want)) want = want.slice(0, -1) + want.slice(-1).toUpperCase();
+    let m = legal.find((x) => clean(p.san(x, legal)) === want);
+    if (m) return m;
+    if (/^[a-h][1-8][a-h][1-8][qrbnQRBN]?$/.test(want)) { m = p.moveFromUci(want.toLowerCase()); if (m) return m; }
+    // loose: over-specified or long algebraic (Ng1f3, Ng1-f3, e2-e4, Qd1xh5)
+    const L = /^([NBRQK])?([a-h])?([1-8])?[x:-]?([a-h][1-8])([NBRQ])?$/.exec(want.replace(/[x:-](?=[a-h][1-8])/, ''));
+    if (!L) return null;
+    const type = L[1] ? { N, B, R, Q, K }[L[1]] : P, to = C.sqFromName(L[4]), promo = L[5] ? { N, B, R, Q }[L[5]] : 0;
+    const hits = legal.filter((x) => (p.board[mFrom(x)] & 7) === type && mTo(x) === to
+      && (!L[2] || C.sqName(mFrom(x))[0] === L[2]) && (!L[3] || C.sqName(mFrom(x))[1] === L[3])
+      && (mPromo(x) || 0) === (promo || (mPromo(x) ? Q : 0)));
+    return hits.length === 1 ? hits[0] : null;
+  }
+  function parseOnePgn(text) {
     const tags = {};
-    text.replace(/\[(\w+)\s+"([^"]*)"\]/g, (m, k, v) => { tags[k] = v; return ''; });
-    let body = text.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
+    text.replace(/^\s*\[(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*$/gm, (m, k, v) => { tags[k] = v.replace(/\\(.)/g, '$1'); return ''; });
+    if (tags.Variant && !/^(standard|from position)$/i.test(tags.Variant)) return { error: `That game is ${tags.Variant}. I can only review standard chess.` };
+    let body = text.replace(/\{[^}]*\}/g, ' ').replace(/^\s*\[\w+\s+"(?:[^"\\]|\\.)*"\s*\]\s*$/gm, ' ').replace(/;[^\n]*/g, ' ').replace(/^%.*$/gm, ' ');
     let prev;
     do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
-    body = body.replace(/\$\d+/g, ' ').replace(/\d+\s*\.(\s*\.\.)?/g, ' ').replace(/…/g, ' ');
-    const tokens = body.split(/\s+/).filter((t) => t && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(t));
+    body = body.replace(/\$\d+/g, ' ').replace(/\b\d+\s*\.(\s*\.\.)?/g, ' ').replace(/\b\d+\s*…/g, ' ').replace(/…/g, ' ');
+    let bodyResult = null;
+    const tokens = body.split(/\s+/).filter((t) => {
+      if (!t) return false;
+      if (RESULT_RE.test(t)) { bodyResult = t === '½-½' ? '1/2-1/2' : t; return false; }
+      return t === "--" || (!/^[!?±∓=+⩲⩱∞□⨀-]+$/.test(t) && !/^\.+$/.test(t));
+    });
     let startFen = Position.START;
-    if (tags.FEN) { try { startFen = new Position(tags.FEN).fen(); } catch (e) { return { error: 'The FEN tag in that PGN isn’t valid.' }; } }
+    const fenTag = tags.FEN && tags.FEN.trim();
+    if (fenTag) {
+      try { startFen = new Position(fenTag.split(/\s+/).length >= 4 ? fenTag : fenTag + ' - - 0 1').fen(); } catch (e) { return { error: 'The FEN tag in that PGN isn’t a legal position.' }; }
+    }
     const p = new Position(startFen), moves = [];
-    const clean = (s) => s.replace(/[+#!?]+$/g, '').replace(/=/g, '').replace(/^0-0-0$/, 'O-O-O').replace(/^0-0$/, 'O-O').replace(/e\.p\.$/, '');
+    let warn = '';
     for (const tok of tokens) {
-      const want = clean(tok);
-      const legal = p.legalMoves();
-      let m = legal.find((x) => clean(p.san(x, legal)) === want);
-      if (!m && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(want)) m = p.moveFromUci(want);
-      if (!m) return { error: `I couldn’t read move ${moves.length + 1} (“${tok}”).` };
+      if (/^(--|Z0|null)$/i.test(tok)) { warn = `Stopped at move ${Math.floor(moves.length / 2) + 1}: it’s a “null move”, which isn’t a real move.`; break; }
+      const m = matchMove(p, tok);
+      if (!m) {
+        const no = (p.fullmove || Math.floor(moves.length / 2) + 1) + (p.turn === WHITE ? '.' : '…');
+        warn = `I couldn’t read ${no} “${tok}”, so the game stops there.`;
+        break;
+      }
       moves.push(p.uci(m));
       p.make(m);
     }
-    if (!moves.length) return { error: 'I didn’t find any moves in that.' };
-    return { startFen, moves, white: tags.White && tags.White !== '?' ? tags.White : 'White', black: tags.Black && tags.Black !== '?' ? tags.Black : 'Black', result: tags.Result || '*' };
+    if (!moves.length) return { error: warn || 'I didn’t find any moves in that.' };
+    const name = (s) => (s && s !== '?' && s !== '-' ? s : '');
+    const elo = (s) => (/^\d{3,4}$/.test(s || '') ? Number(s) : null);
+    const site = /lichess\.org\/(\w{8})/.exec(tags.Site || '') ;
+    const link = tags.Link || (site ? `https://lichess.org/${site[1]}` : '');
+    const source = /chess\.com/i.test((tags.Site || '') + link) ? 'chess.com' : site ? 'lichess' : 'pgn';
+    let result = (tags.Result && RESULT_RE.test(tags.Result) ? tags.Result : bodyResult) || '*';
+    if (result === '½-½') result = '1/2-1/2';
+    return {
+      startFen, moves, warn, tags, source, link, result,
+      white: { name: name(tags.White) || 'White', rating: elo(tags.WhiteElo) },
+      black: { name: name(tags.Black) || 'Black', rating: elo(tags.BlackElo) },
+      date: pgnDate(tags), tc: pgnTc(tags.TimeControl), how: pgnHow(tags, result),
+    };
+  }
+  // Returns { games: [...] } or { fenOnly, startFen } or { error }.
+  function parsePgnText(text) {
+    text = (text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').trim();
+    if (!text) return { error: 'Paste a game first.' };
+    const fenRe = /^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}\s+[wb](\s|$)/;
+    if (fenRe.test(text)) {
+      const fen = text.split(/\s+/).length >= 6 ? text : text.split(/\s+/).slice(0, 4).concat(['-', '-', '0', '1']).slice(0, 6).join(' ');
+      try {
+        const board = fen.split(' ')[0];
+        if ((board.match(/K/g) || []).length !== 1 || (board.match(/k/g) || []).length !== 1) throw new Error('kings');
+        const p = new Position(fen);
+        return { fenOnly: true, startFen: p.fen() };
+      } catch (e) { return { error: 'That FEN doesn’t look like a legal position.' }; }
+    }
+    const games = [];
+    let firstErr = null;
+    for (const chunk of splitPgnGames(text)) {
+      const r = parseOnePgn(chunk);
+      if (r.error) firstErr = firstErr || r.error; else games.push(r);
+    }
+    return games.length ? { games } : { error: firstErr || 'I didn’t find any moves in that.' };
+  }
+  // ---- importing a game (pasted, from a file, or from chess.com / lichess) into your games list
+  const ACCOUNTS_KEY = 'bb.accounts';
+  const accounts = (() => { try { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+  const saveAccounts = () => localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  const knownNames = () => [accounts.chesscom, accounts.lichess, ...(accounts.names || []), myName()].filter(Boolean).map((s) => s.toLowerCase());
+  function guessSide(g) {
+    const names = knownNames();
+    if (names.includes(g.white.name.toLowerCase())) return WHITE;
+    if (names.includes(g.black.name.toLowerCase())) return BLACK;
+    return null;
+  }
+  function rememberName(n) {
+    if (!n || /^(white|black)$/i.test(n) || knownNames().includes(n.toLowerCase())) return;
+    accounts.names = [n].concat(accounts.names || []).slice(0, 6);
+    saveAccounts();
+  }
+  function importId(g) {
+    if (g.link) return 'imp:' + g.link.replace(/^https?:\/\/(www\.)?/, '');
+    let h = 0;
+    const s = g.white.name + '|' + g.black.name + '|' + (g.date || '') + '|' + g.moves.join(' ');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return 'imp:' + (h >>> 0).toString(36);
+  }
+  function importOpening(g) {
+    let name = null;
+    try {
+      const p = new Position(g.startFen);
+      for (let i = 0; i < Math.min(g.moves.length, 40); i++) { const m = p.moveFromUci(g.moves[i]); if (!m) break; p.make(m); name = BOOK.name(p) || name; }
+    } catch (e) { /* ignore */ }
+    return name || (g.tags && g.tags.Opening && g.tags.Opening !== '?' ? g.tags.Opening : null);
+  }
+  function importGame(g, side) {
+    const id = importId(g);
+    const list = loadGames();
+    let rec = list.find((x) => x.id === id);
+    if (rec) {
+      if (rec.player !== side) { rec.player = side; if (rec.analysis) delete rec.analysis.sum; saveGames(list); }
+    } else {
+      const who = (s) => ({ name: s.name, emoji: '♟️', rating: s.rating });
+      rec = {
+        id, date: g.date || new Date().toISOString(), startFen: g.startFen, moves: g.moves.slice(), player: side,
+        white: who(g.white), black: who(g.black), result: g.result, how: g.how, tc: g.tc, opening: importOpening(g),
+        source: g.source, link: g.link || '',
+      };
+      list.unshift(rec);
+      saveGames(list);
+    }
+    if (side != null) rememberName(side === WHITE ? g.white.name : g.black.name);
+    rvLoad(rec);
   }
   function rvPgn() {
     const g = rv.game, d = new Date(g.date || Date.now());
@@ -3313,13 +3457,212 @@
   });
   $('#rv-back').addEventListener('click', rvShowHome);
   $('#rv-free').addEventListener('click', () => rvLoad(rvFreeGame()));
-  $('#rv-load').addEventListener('click', () => {
-    const r = parsePgn($('#rv-pgn').value);
-    $('#rv-pgn-err').textContent = r.error || '';
-    if (r.error) return;
-    if (r.fenOnly) { rvLoad(rvFreeGame(r.startFen)); return; }
-    rvLoad({ startFen: r.startFen, moves: r.moves, white: { name: r.white, emoji: '⚪' }, black: { name: r.black, emoji: '⚫' }, result: r.result, how: '' });
+  // ---- the "Review any game" box on the Analyze home screen
+  const imp = { src: localStorage.getItem('bb.importSrc') || 'paste', parsed: null, idx: 0, timer: 0, gen: 0, acct: [], acctFor: '' };
+  const SRC_NAME = { chesscom: 'chess.com', lichess: 'lichess' };
+  function impSetSrc(src, fetchNow = true) {
+    imp.src = src;
+    localStorage.setItem('bb.importSrc', src);
+    $$('#rv-src button').forEach((b) => b.classList.toggle('active', b.dataset.src === src));
+    $('#rv-src-paste').classList.toggle('hidden', src !== 'paste');
+    $('#rv-src-account').classList.toggle('hidden', src === 'paste');
+    if (src === 'paste') { impRenderPreview(); return; }
+    $('#rv-preview').innerHTML = '';
+    const input = $('#rv-acct');
+    input.placeholder = `Your ${SRC_NAME[src]} username`;
+    input.value = accounts[src] || '';
+    $('#rv-acct-msg').textContent = '';
+    $('#rv-acct-games').innerHTML = '';
+    if (accounts[src] && fetchNow) impFetchAccount(src, accounts[src]);
+  }
+  function impOnHome() {
+    if (imp.src === 'paste') return;
+    if (accounts[imp.src] && imp.acctFor !== accounts[imp.src]) impFetchAccount(imp.src, accounts[imp.src]);
+    else if (imp.acct.length) impRenderAccount();
+  }
+  function impParseNow() {
+    clearTimeout(imp.timer);
+    const text = $('#rv-pgn').value.trim();
+    $('#rv-pgn-err').textContent = '';
+    if (!text) { imp.parsed = null; impRenderPreview(); return; }
+    const li = /lichess\.org\/(?:game\/export\/)?(\w{8})(\w{4})?\b/.exec(text);
+    if (li && text.length < 200) { impFetchLichessGame(li[1]); return; }
+    if (/chess\.com\/(?:analysis\/)?game\/(live|daily)\//.test(text) && text.length < 200) {
+      imp.parsed = null; impRenderPreview();
+      $('#rv-pgn-err').innerHTML = 'chess.com links can’t be opened directly. Use the <b>chess.com</b> button above with your username, or on the game page tap <b>Share → PGN → Copy</b> and paste that here.';
+      return;
+    }
+    imp.parsed = parsePgnText(text);
+    imp.idx = 0;
+    impRenderPreview();
+  }
+  async function impFetchLichessGame(id) {
+    const gen = ++imp.gen;
+    $('#rv-preview').innerHTML = '<div class="muted small rv-prev">Fetching that game from lichess…</div>';
+    try {
+      const r = await fetch(`https://lichess.org/game/export/${id}?clocks=false&evals=false`);
+      if (gen !== imp.gen) return;
+      if (!r.ok) throw new Error(r.status === 404 ? 'notfound' : 'http');
+      imp.parsed = parsePgnText(await r.text());
+    } catch (e) {
+      if (gen !== imp.gen) return;
+      imp.parsed = { error: e.message === 'notfound' ? 'lichess doesn’t know that game. Check the link.' : 'I couldn’t reach lichess. Are you online?' };
+    }
+    imp.idx = 0;
+    impRenderPreview();
+  }
+  function impGameLine(g, noDate) {
+    const bits = [];
+    if (g.tc) bits.push('⏱ ' + tcLabel(g.tc));
+    if (g.date && !noDate) bits.push(new Date(g.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }));
+    bits.push(plural(Math.ceil(g.moves.length / 2), 'move'));
+    const op = importOpening(g);
+    if (op) bits.push(op.split(':')[0]);
+    return bits.join(' · ');
+  }
+  const impResult = (g) => (g.result === '1-0' ? `${g.white.name} won` : g.result === '0-1' ? `${g.black.name} won` : g.result === '1/2-1/2' ? 'Draw' : 'Unfinished') + (g.how ? ' ' + g.how : '');
+  const impName = (s) => `<b>${esc(s.name)}</b>${s.rating ? ` <span class="muted">(${s.rating})</span>` : ''}`;
+  // show the previewed game's final position on the board (only on the Analyze home screen)
+  function impShowOnBoard(fen, moves, flip) {
+    if (state.view !== 'review' || rv.game) return;
+    const p = new Position(fen || Position.START);
+    let last = null;
+    for (const u of moves || []) { const m = p.moveFromUci(u); if (!m) break; p.make(m); last = [mFrom(m), mTo(m)]; }
+    state.pos = p; state.lastMove = last; state.player = flip ? BLACK : WHITE; state.selected = -1;
+    renderAll();
+  }
+  function impRenderPreview() {
+    const el = $('#rv-preview'), r = imp.parsed;
+    if (imp.src !== 'paste' || !r || r.error) impShowOnBoard();
+    if (imp.src !== 'paste' || !r) { el.innerHTML = ''; return; }
+    if (r.error) { el.innerHTML = ''; $('#rv-pgn-err').textContent = r.error; return; }
+    if (r.fenOnly) {
+      impShowOnBoard(r.startFen, [], fenTurn(r.startFen) === BLACK);
+      el.innerHTML = `<div class="rv-prev"><div><b>A position</b> · ${fenTurn(r.startFen) === WHITE ? 'White' : 'Black'} to move</div>
+        <div class="row gap wrap"><button class="btn primary tiny" data-imp="fen">♟ Open it on the analysis board</button></div></div>`;
+      return;
+    }
+    const g = r.games[imp.idx], guess = guessSide(g);
+    impShowOnBoard(g.startFen, g.moves, guess === BLACK);
+    const pick = r.games.length > 1 ? `<select id="rv-imp-pick" class="rv-imp-pick">${r.games.map((x, i) =>
+      `<option value="${i}"${i === imp.idx ? ' selected' : ''}>Game ${i + 1}: ${esc(x.white.name)} vs ${esc(x.black.name)} (${x.result})</option>`).join('')}</select>` : '';
+    const btn = (side, label) => `<button class="btn tiny${guess === side ? ' primary' : ''}" data-imp="${side === WHITE ? 'w' : 'b'}">${label}</button>`;
+    el.innerHTML = `<div class="rv-prev">${pick}
+      <div class="rv-prev-head">${impName(g.white)} <span class="muted">vs</span> ${impName(g.black)}</div>
+      <div class="small muted">${esc(impGameLine(g))} · ${esc(impResult(g))}</div>
+      ${g.warn ? `<div class="small rv-warn">⚠️ ${esc(g.warn)}</div>` : ''}
+      <div class="small rv-prev-q">${guess != null ? `You were <b>${guess === WHITE ? 'White' : 'Black'}</b>, right? Tap to review:` : 'Which side were you? Your coach learns from your moves.'}</div>
+      <div class="row gap wrap">${btn(WHITE, `♔ I was ${esc(g.white.name)}`)}${btn(BLACK, `♚ I was ${esc(g.black.name)}`)}
+        <button class="btn tiny ghost" data-imp="n">Just analyze it</button></div></div>`;
+    $('#rv-pgn-err').textContent = '';
+  }
+  async function impFetchAccount(src, user) {
+    user = user.trim().replace(/^@/, '').replace(/^https?:\/\/\S+\/(member|@)\//i, '').replace(/\/.*$/, '');
+    if (!user) return;
+    const gen = ++imp.gen, msg = $('#rv-acct-msg');
+    msg.textContent = `Looking up ${user} on ${SRC_NAME[src]}…`;
+    $('#rv-acct-games').innerHTML = '';
+    let games = [];
+    try {
+      if (src === 'chesscom') {
+        const r = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+        if (r.status === 404) throw new Error('notfound');
+        if (!r.ok) throw new Error('http');
+        const months = ((await r.json()).archives || []).slice(-3).reverse();
+        for (const url of months) {
+          const j = await (await fetch(url)).json();
+          for (const x of (j.games || []).slice().reverse()) if (x.rules === 'chess' && x.pgn) games.push({ pgn: x.pgn, end: x.end_time * 1000 });
+          if (games.length >= 25 || gen !== imp.gen) break;
+        }
+      } else {
+        const r = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=25&pgnInJson=true&clocks=false&evals=false&opening=true`, { headers: { Accept: 'application/x-ndjson' } });
+        if (r.status === 404) throw new Error('notfound');
+        if (!r.ok) throw new Error('http');
+        for (const line of (await r.text()).split('\n')) {
+          if (!line.trim()) continue;
+          const x = JSON.parse(line);
+          if (/^(standard|fromPosition)$/.test(x.variant) && x.pgn) games.push({ pgn: x.pgn, end: x.lastMoveAt });
+        }
+      }
+    } catch (e) {
+      if (gen !== imp.gen) return;
+      msg.textContent = e.message === 'notfound' ? `I couldn’t find “${user}” on ${SRC_NAME[src]}. Check the spelling.` : `I couldn’t reach ${SRC_NAME[src]}. Are you online?`;
+      return;
+    }
+    if (gen !== imp.gen) return;
+    accounts[src] = user;
+    saveAccounts();
+    imp.acct = games.slice(0, 25).map((x) => { const r = parsePgnText(x.pgn); return r.games ? Object.assign(r.games[0], { end: x.end }) : null; }).filter(Boolean);
+    imp.acctFor = user;
+    impRenderAccount();
+  }
+  function impRenderAccount() {
+    const user = imp.acctFor.toLowerCase(), have = new Map(loadGames().map((g) => [g.id, g]));
+    $('#rv-acct-msg').textContent = imp.acct.length ? `${imp.acct.length} recent games for ${imp.acctFor}. Tap one to review it.` : `No recent standard games for ${imp.acctFor}.`;
+    $('#rv-acct-games').innerHTML = imp.acct.map((g, i) => {
+      const side = g.white.name.toLowerCase() === user ? WHITE : g.black.name.toLowerCase() === user ? BLACK : null;
+      const opp = side === BLACK ? g.white : g.black;
+      const res = g.result === '1/2-1/2' ? 'draw' : side == null || g.result === '*' ? null : (g.result === '1-0') === (side === WHITE) ? 'won' : 'lost';
+      const done = have.get(importId(g));
+      const acc = done && done.analysis && done.analysis.acc ? ` · ✓ ${done.analysis.acc}%` : done ? ' · ✓ opened' : '';
+      const when = new Date(g.end || g.date || Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      return `<button class="rv-game" data-acct="${i}"><span class="avatar">${side === BLACK ? '♚' : '♔'}</span><span class="rv-game-main"><b>vs ${esc(opp.name)}${opp.rating ? ` (${opp.rating})` : ''}</b>
+        ${res ? `<span class="res res-${res}">${{ won: 'Won', lost: 'Lost', draw: 'Draw' }[res]}</span>` : ''}<span class="small muted">${esc(impGameLine(g, true))} · ${when}${acc}</span></span><span class="rv-go">Review ›</span></button>`;
+    }).join('');
+  }
+  $('#rv-src').addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (b) impSetSrc(b.dataset.src); });
+  $('#rv-pgn').addEventListener('input', () => { clearTimeout(imp.timer); imp.timer = setTimeout(impParseNow, 350); });
+  $('#rv-pgn').addEventListener('paste', () => setTimeout(impParseNow, 0));
+  $('#rv-clip').addEventListener('click', async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t.trim()) { toast('Your clipboard is empty. Copy a game first.'); return; }
+      $('#rv-pgn').value = t; impParseNow();
+    } catch (e) { $('#rv-pgn').focus(); toast('Press Ctrl+V (or long-press → Paste) in the box'); }
   });
+  $('#rv-file-btn').addEventListener('click', () => $('#rv-file').click());
+  async function impLoadFile(file) {
+    if (!file) return;
+    if (file.size > 3e6) { toast('That file is too big for one game list'); return; }
+    impSetSrc('paste');
+    $('#rv-pgn').value = await file.text();
+    impParseNow();
+  }
+  $('#rv-file').addEventListener('change', (e) => { impLoadFile(e.target.files[0]); e.target.value = ''; });
+  $('#rv-preview').addEventListener('change', (e) => { if (e.target.id === 'rv-imp-pick') { imp.idx = Number(e.target.value); impRenderPreview(); } });
+  $('#rv-preview').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-imp]');
+    if (!b || !imp.parsed) return;
+    if (b.dataset.imp === 'fen') { rvLoad(rvFreeGame(imp.parsed.startFen)); return; }
+    importGame(imp.parsed.games[imp.idx], b.dataset.imp === 'w' ? WHITE : b.dataset.imp === 'b' ? BLACK : null);
+  });
+  $('#rv-acct-form').addEventListener('submit', (e) => { e.preventDefault(); impFetchAccount(imp.src, $('#rv-acct').value); });
+  $('#rv-acct-games').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-acct]');
+    if (!b) return;
+    const g = imp.acct[Number(b.dataset.acct)], user = imp.acctFor.toLowerCase();
+    importGame(g, g.white.name.toLowerCase() === user ? WHITE : g.black.name.toLowerCase() === user ? BLACK : null);
+  });
+  // Ctrl+V anywhere on the Analyze home screen, or drop a .pgn file on it
+  document.addEventListener('paste', (e) => {
+    if (state.view !== 'review' || rv.game || e.target.closest('input, textarea, [contenteditable]')) return;
+    const t = (e.clipboardData && e.clipboardData.getData('text')) || '';
+    if (!t.trim()) return;
+    e.preventDefault();
+    impSetSrc('paste');
+    $('#rv-pgn').value = t;
+    impParseNow();
+  });
+  const card = $('#review-card');
+  card.addEventListener('dragover', (e) => { if (!rv.game && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); card.classList.add('rv-drop'); } });
+  card.addEventListener('dragleave', (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove('rv-drop'); });
+  card.addEventListener('drop', (e) => {
+    card.classList.remove('rv-drop');
+    if (rv.game || !e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    impLoadFile(e.dataTransfer.files[0]);
+  });
+  impSetSrc(['paste', 'chesscom', 'lichess'].includes(imp.src) ? imp.src : 'paste', false);
   $('#rv-key').addEventListener('click', rvKeyMoment);
   $('#rv-best').addEventListener('click', () => { rv.showBest = !rv.showBest; renderArrows(); rvRender(); if (rv.showBest && (rv.explore || rv.game.free)) rvLive(); });
   $('#rv-flip').addEventListener('click', () => { state.manualFlip = !state.manualFlip; renderAll(); });
@@ -4248,7 +4591,7 @@
     const out = [];
     const mistakesLeft = pzSets.mistakes.filter((p) => puzzleProgress[p.id] !== 'solved').length;
     if (!rev.length) {
-      out.push({ icon: '📊', text: 'Play a game against a bot, then open <b>Game Review</b>. After a few reviewed games I’ll spot patterns in your play and tell you exactly what to work on.', go: 'play', btn: 'Play a game' });
+      out.push({ icon: '📊', text: 'Play a game against a bot, or bring in your chess.com or lichess games in <b>Analyze</b>, then run a <b>Game Review</b>. After a few reviewed games I’ll spot patterns in your play and tell you exactly what to work on.', go: 'import', btn: 'Bring in my games' });
       out.push({ icon: '👀', text: 'Meanwhile, the <b>Checks & captures</b> drill is the best habit to build: it’s how strong players avoid missing things.', go: 'train:cct', btn: 'Try it' });
       return out;
     }
@@ -4363,6 +4706,7 @@
       if (!state.savedGame) { state.bot = b; localStorage.setItem('bb.botIndex', BOTS.indexOf(b)); }
       switchView('play'); return;
     }
+    if (where === 'import') { switchView('review'); rvShowHome(); $('#rv-import').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (where === 'review') { const g = loadGames().find((x) => !x.analysis); switchView('review'); if (g) openReview(g); }
   }
   $('#coach-card').addEventListener('click', (e) => {
@@ -4403,7 +4747,7 @@
     if (won.includes(BOTS[BOTS.length - 1])) got.add('beat-top');
     if (won.length === BOTS.length) got.add('beat-all');
     const games = loadGames();
-    if (games.some((g) => g.tc && g.tc[0] > 0 && g.tc[0] <= 180 && g.result !== '1/2-1/2' && (g.result === '1-0') === (g.player === WHITE))) got.add('speed');
+    if (games.some((g) => !g.source && g.tc && g.tc[0] > 0 && g.tc[0] <= 180 && g.result !== '1/2-1/2' && (g.result === '1-0') === (g.player === WHITE))) got.add('speed');
     const solved = Object.values(puzzleProgress).filter((v) => v === 'solved').length;
     if (solved >= 1) got.add('puzzle-1');
     if (solved >= 10) got.add('puzzle-10');

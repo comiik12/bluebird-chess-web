@@ -778,3 +778,33 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
   .player-strip { padding-left: 14px; }
   .board { border-radius: 10px; box-shadow: var(--shadow), 0 0 0 3px rgba(255,255,255,.75); }
 }
+
+/* ---- Analyze: review any game (paste / chess.com / lichess) */
+.rv-import { margin: 4px 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--primary-soft); }
+.rv-import .field-label { margin-top: 0; }
+.rv-src { display: flex; margin-bottom: 8px; background: #fff; }
+.rv-src button.active { background: var(--primary-soft); }
+.rv-import textarea {
+  width: 100%; margin: 0 0 6px; font: 12.5px/1.4 ui-monospace, Consolas, monospace; padding: 8px 10px; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 10px; resize: vertical; background: #fff; color: var(--ink);
+}
+.rv-paste-row { align-items: center; }
+.rv-err a, .rv-err b { color: inherit; }
+.rv-acct-form { align-items: center; }
+.rv-acct-form input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 14px; background: #fff; color: var(--ink); }
+.rv-acct-msg { margin: 6px 2px; }
+#rv-acct-games { max-height: 300px; margin: 0; }
+.rv-prev { margin-top: 10px; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 6px; }
+.rv-prev-head { font-size: 15px; }
+.rv-prev-q { margin-top: 2px; }
+.rv-warn { color: #a86b00; font-weight: 700; }
+.rv-imp-pick { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; background: #fff; max-width: 100%; }
+#review-card.rv-drop { outline: 3px dashed #7cc0ef; outline-offset: -6px; }
+@media (max-width: 560px) { .rv-src button { font-size: 12px; padding: 8px 4px; } }
+@media (max-width: 560px) {
+  .rv-game .rv-go { display: none; }
+  .rv-game-main b { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-game .avatar { width: 28px; height: 28px; flex-basis: 28px; font-size: 16px; }
+}
+.rv-games { overflow-x: hidden; grid-template-columns: minmax(0, 1fr); }
+.rv-game { min-width: 0; }

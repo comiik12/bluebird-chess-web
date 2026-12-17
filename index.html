@@ -174,13 +174,32 @@
         <div id="rv-home">
           <h2>📊 Analyze</h2>
           <p class="muted small">A full Game Review: every move rated from Brilliant to Blunder, your accuracy, and the key moments, explained by your coach.</p>
-          <div class="field-label">Your recent games</div>
+          <div class="rv-import" id="rv-import">
+            <div class="field-label">Review any game</div>
+            <div class="seg rv-src" id="rv-src">
+              <button data-src="paste" class="active">📋 Paste PGN</button><button data-src="chesscom">♟ chess.com</button><button data-src="lichess">🐴 lichess</button>
+            </div>
+            <div id="rv-src-paste">
+              <textarea id="rv-pgn" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste a PGN, a FEN or a lichess link. Ctrl+V works anywhere on this page, or drop a .pgn file here.&#10;On chess.com: open the game → Share → PGN → Copy."></textarea>
+              <div class="row gap wrap rv-paste-row">
+                <button class="btn tiny" id="rv-clip">📋 Paste</button>
+                <button class="btn tiny" id="rv-file-btn">📂 Open .pgn file</button>
+                <input type="file" id="rv-file" accept=".pgn,.txt,application/x-chess-pgn,application/vnd.chess-pgn,text/plain" hidden>
+                <span class="small rv-err" id="rv-pgn-err"></span>
+              </div>
+            </div>
+            <div id="rv-src-account" class="hidden">
+              <form class="row gap rv-acct-form" id="rv-acct-form">
+                <input id="rv-acct" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your chess.com username">
+                <button class="btn primary tiny" type="submit">Find my games</button>
+              </form>
+              <div class="small muted rv-acct-msg" id="rv-acct-msg"></div>
+              <div class="rv-games" id="rv-acct-games"></div>
+            </div>
+            <div id="rv-preview"></div>
+          </div>
+          <div class="field-label">Your games</div>
           <div class="rv-games" id="rv-games"></div>
-          <details class="rv-paste">
-            <summary>Paste a PGN or FEN</summary>
-            <textarea id="rv-pgn" rows="4" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 …"></textarea>
-            <div class="row gap"><button class="btn primary tiny" id="rv-load">Review it</button><span class="small rv-err" id="rv-pgn-err"></span></div>
-          </details>
           <div class="row gap wrap rv-home-actions">
             <button class="btn" id="rv-free">♟ Free analysis board</button>
             <div class="seg rv-depth" id="rv-depth" title="How long the engine thinks per move">
@@ -308,7 +327,7 @@
           <button type="button" class="btn ghost" id="spotify-disconnect">Disconnect</button>
         </div>
       </section>
-      <div class="about-line">Bluebird Chess 1.3.1 · your games and progress stay on this computer</div>
+      <div class="about-line">Bluebird Chess 1.3.2 · your games and progress stay on this computer</div>
     </form>
   </dialog>
 
